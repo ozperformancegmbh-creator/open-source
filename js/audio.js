@@ -3,9 +3,11 @@ import { S } from './state.js';
 
 let ctx = null, musikTimer = null, musikGain = null;
 function ac() {
-  if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); }
-  if (ctx.state === 'suspended') ctx.resume();
-  return ctx;
+  try {
+    if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); }
+    if (ctx.state === 'suspended') ctx.resume()?.catch(() => { });
+    return ctx;
+  } catch (e) { return null; }   // Ton ist nicht lebenswichtig
 }
 
 function ton(freq, dauer, { typ = 'sine', vol = 0.15, start = 0, ziel = null, ziel2 = null } = {}) {

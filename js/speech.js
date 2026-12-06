@@ -10,9 +10,11 @@ const zuletztGesagt = {};
 
 function stimmeWaehlen() {
   if (!('speechSynthesis' in window)) return null;
-  const de = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith('de'));
-  if (!de.length) return null;
-  const wunsch = ['natural', 'neural', 'google', 'online', 'premium', 'enhanced', 'katja', 'anna', 'petra'];
+  const alle = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith('de'));
+  if (!alle.length) return null;
+  // Stimmen, die auf dem Gerät selbst laufen, haben Vorrang: Dann verlässt kein gesprochener Satz das Gerät.
+  const lokal = alle.filter(v => v.localService), de = lokal.length ? lokal : alle;
+  const wunsch = ['natural', 'neural', 'premium', 'enhanced', 'katja', 'anna', 'petra'];
   de.sort((a, b) => wert(b) - wert(a));
   function wert(v) { const n = v.name.toLowerCase(); let w = v.lang.toLowerCase() === 'de-de' ? 2 : 0; wunsch.forEach((k, i) => { if (n.includes(k)) w += 10 - i; }); return w; }
   return de[0];
@@ -52,7 +54,7 @@ export function sag(text, { wer = 'held', bleib = false } = {}) {
   if (S.opt.stimme && 'speechSynthesis' in window) {
     try {
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replace(/[„“]/g, ''));
+      const u = new SpeechSynthesisUtterance(text.replace(/[„“”"]/g, '').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\s*–\s*/g, ', ').replace(/\s{2,}/g, ' '));
       u.lang = 'de-DE'; if (stimme) u.voice = stimme;
       u.rate = 1.02; u.pitch = wer === 'held' ? 1.35 : 1.05;
       let ende = false; const e = () => { if (!ende) { ende = true; fertig(); } };
@@ -61,11 +63,13 @@ export function sag(text, { wer = 'held', bleib = false } = {}) {
       return;
     } catch (err) { /* weiter mit reiner Textanzeige */ }
   }
-  mund(true); setTimeout(fertig, Math.min(dauer, 4000));
+  mund(true); setTimeout(fertig, dauer + 2000);   // ohne Stimme bleibt der Text lange genug zum Lesen stehen
 }
 export const sagSatz = (key, werte, opt) => sag(satz(key, werte), opt);
 export function nochmal() { if (letzter) sag(letzter.text, { wer: letzter.wer }); }
 export function still() { try { speechSynthesis.cancel(); } catch (e) { } mund(false); }
+// Sprechblase sofort wegnehmen (zum Beispiel beim Wechsel in ein Menü).
+export function blaseWeg() { nummer++; still(); clearTimeout(ausblenden); $('dialog').classList.remove('sichtbar'); }
 
 // ---------- Spracheingabe ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -88,9 +92,10 @@ export function kommandoAusText(text) {
 export function zuhoerenStart(beiKommando, beiFehler) {
   if (!SR) { beiFehler('Dein Gerät kann hier leider keine Sprache erkennen. Nimm einfach die Tasten – das klappt genauso gut.'); return; }
   if (hoertZu) return;
-  rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = false; rec.maxAlternatives = 4; rec.continuous = false;
+  hoertZu = true;
+  const r = rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = false; rec.maxAlternatives = 4; rec.continuous = false;
   const ui = $('zuhoeren');
-  rec.onstart = () => { hoertZu = true; ui.classList.add('sichtbar'); };
+  rec.onstart = () => { ui.classList.add('sichtbar'); };
   rec.onresult = ev => {
     let gefunden = null, gehoert = '';
     for (const alt of ev.results[0]) { gehoert = gehoert || alt.transcript; gefunden = kommandoAusText(alt.transcript); if (gefunden) break; }
@@ -101,7 +106,7 @@ export function zuhoerenStart(beiKommando, beiFehler) {
     else if (ev.error === 'no-speech') beiKommando(null, '');
     else if (ev.error !== 'aborted') beiFehler('Die Spracheingabe klappt gerade nicht. Nimm einfach die Tasten.');
   };
-  rec.onend = () => { hoertZu = false; ui.classList.remove('sichtbar'); };
-  try { still(); rec.start(); } catch (e) { beiFehler('Die Spracheingabe klappt gerade nicht. Nimm einfach die Tasten.'); }
+  rec.onend = () => { if (rec === r) { hoertZu = false; ui.classList.remove('sichtbar'); } };
+  try { still(); rec.start(); } catch (e) { hoertZu = false; beiFehler('Die Spracheingabe klappt gerade nicht. Nimm einfach die Tasten.'); }
 }
 export function zuhoerenStopp() { try { rec && rec.abort(); } catch (e) { } hoertZu = false; $('zuhoeren').classList.remove('sichtbar'); }

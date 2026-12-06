@@ -1,5 +1,5 @@
 // Start der App, Steuerung (Joystick, Tasten), Kommandos, Ballspiel und die Verbindung zur 3D-Welt.
-import { S, laden, speichern, aktivesTier, rasse, bedarf, belohnen, erinnerung, freieKommandos, leckerliAuffuellen } from './state.js';
+import { S, laden, speichern, speichernSofort, aktivesTier, rasse, bedarf, belohnen, erinnerung, freieKommandos, leckerliAuffuellen } from './state.js';
 import { COMMANDS, ORTE, FAKTEN } from './data.js';
 import { Welt } from './world.js';
 import { sag, sagSatz, satz, nochmal, zuhoerenStart, zuhoerenStopp, spracheMoeglich } from './speech.js';
@@ -9,7 +9,7 @@ import { startSchirm, tierWahl, raum, karte, album, einstellungen, spieleMenue }
 
 laden();
 document.title = S.appName;
-let welt = null, offen = null, wuerfeAmStueck = 0, letzterHinweis = 0, letzteZoneAnsage = 0, sucheLaeuft = false, aktKey = '';
+let welt = null, katzeGesagt = false, offen = null, wuerfeAmStueck = 0, letzterHinweis = 0, letzteZoneAnsage = 0, sucheLaeuft = false, aktKey = '';
 
 // ---------- Welt starten ----------
 function weltBereit() {
@@ -26,10 +26,12 @@ spiel.zurWelt = function zurWelt(ansage) {
   weltBereit(); schliesse(); $('hud').hidden = false;
   welt.setzeTiere(S.tiere, S.aktiv, S.welpen); welt.start(); hudNeu(); aktionenNeu(true);
   $('ortSchild').textContent = ortName(welt.zone);
+  $('wurfUI').hidden = !welt.wurf.aktiv; if (!$('kommandos').hidden) kmdZeigen(false);
   if (ansage) sag(ansage);
 };
 spiel.hudNeu = hudNeu;
 spiel.raum = id => raum(id);
+spiel.suche = () => { if (!sucheLaeuft) aktion('suche'); };
 
 // Reise über die Karte: Der aktive Hund kommt an der Leine mit, Katzen bleiben gemütlich zu Hause.
 spiel.reise = function reise(ort) {
@@ -43,13 +45,15 @@ spiel.reise = function reise(ort) {
   if (ort === 'garten') sagSatz('garten', { name: name || 'dein Tier' });
   else if (ort === 'park' && t?.istHund) sagSatz('leineAn', { name });
   else if (ort === 'training' && t?.istHund) sag(`Willkommen auf dem Trainingsplatz! Hier könnt ihr Kommandos üben und Ball spielen.`);
-  else if (t && !t.istHund && ort !== 'zuhause') sagSatz('katzeBleibt', { name });
+  else if (t && !t.istHund && ort !== 'zuhause' && !katzeGesagt) { katzeGesagt = true; sagSatz('katzeBleibt', { name }); }
+  else if (t && !t.istHund && ort === 'park') sag('Am Weg glitzert etwas. Schau dich um, hier gibt es viel zu entdecken!');
 };
 
 function ortName(z) { return { garten: '🌳 Garten', park: '🦮 Spazierweg im Park', training: '🎾 Trainingsplatz', strasse: '🏘️ Pfotenstraße' }[z] || ''; }
 
 function zoneGewechselt(z, alt, still) {
   $('ortSchild').textContent = ortName(z);
+  $('wurfUI').hidden = !welt.wurf.aktiv; if (!$('kommandos').hidden) kmdZeigen(false);
   const t = welt.aktiv, name = t?.daten.name;
   if (sucheLaeuft && z !== 'garten') { sucheLaeuft = false; welt.sucheStopp(); }
   if (t && t.istHund) {
@@ -57,7 +61,7 @@ function zoneGewechselt(z, alt, still) {
     else if (alt === 'training' && !welt.leine && t.ort === 'training') { welt.leine = true; t.modus = 'folgen'; t.ort = 'unterwegs'; if (!still) sag(`Leine dran! Draußen bleibt ${name} sicher bei dir.`); }
     else if (alt === 'garten' && !welt.leine && !still && Date.now() - letzteZoneAnsage > 60000) { letzteZoneAnsage = Date.now(); sagSatz('wartetHier', { name }); }
     else if (z === 'park' && welt.leine) { if (Date.now() - (S.stat.walkZeit || 0) > 120000) { S.stat.walkZeit = Date.now(); zaehl('spaziergaenge'); belohnen(6, 2); bedarf(t.daten, 'spass', 15); erinnerung('🦮', `Spaziergang mit ${name} im Park.`); } if (!still) sag(`Ein Spaziergang! Schau dich um – am Weg glitzert etwas. ${satz(FAKTEN.hund[0])}`); }
-    else if (z === 'training' && !still) sag('Der Trainingsplatz! Mach die Leine ab – hier ist alles sicher eingezäunt.');
+    else if (z === 'training' && !still) sag(welt.leine ? 'Der Trainingsplatz! Mach die Leine ab – hier ist alles sicher eingezäunt.' : `Der Trainingsplatz! ${name} wartet noch im Garten. Hol ${name} mit der Leine ab, dann könnt ihr hier üben.`);
   } else if (z === 'garten' && !still && S.welpen?.stufe >= 2) sagSatz('welpenGarten');
   aktionenNeu(true);
 }
@@ -114,7 +118,7 @@ function kommandosNeu() {
     ? `<button class="knopf" data-k="${id}">${c.icon} ${c.label}</button>` : `<button class="knopf" disabled title="Kommt später">🔒 ${c.label}</button>`).join('');
   const ballKn = welt.aktiv?.modus === 'hatBall' ? '<button class="knopf blink" data-k="bring">↩️ Bring den Ball</button>' : '';
   $('kommandos').innerHTML = `${ballKn}${kn}<button class="knopf rot" data-k="leckerli">🦴 Leckerli (${S.leckerli})</button>
-    <button class="knopf blau" data-k="mikro">🎤 Sprechen</button><button class="knopf weiss" data-k="zu">✖</button>`;
+    <button class="knopf blau" data-k="mikro">🎤 Sprechen</button><button class="knopf weiss" data-k="zu" aria-label="Kommandos schließen">✖</button>`;
   $('kommandos').querySelectorAll('button[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k; klang('klick');
     if (k === 'zu') kmdZeigen(false); else if (k === 'mikro') mikro(); else if (k === 'leckerli') leckerliGeben(); else kommando(k);
@@ -124,6 +128,7 @@ function kommandosNeu() {
 
 function mikro() {
   zuhoerenStart((k, gehoert) => {
+    if ($('hud').hidden) return;   // in Menüs passiert nichts
     if (k === 'werfen') { if (welt.wurf.aktiv) wurfLos(); else wurfBeginnen(); }
     else if (k) { toast(`„${COMMANDS[k].label}“`); kommando(k); }
     else sagSatz('nichtVerstanden');
@@ -140,7 +145,8 @@ function kommando(id) {
   }
   if (!freieKommandos().includes(id)) { sag(`„${c.label}“ lernt ihr ein bisschen später. Übt erst die anderen Kommandos.`); return; }
   if (t.ort !== 'unterwegs' && t.ort !== welt.zone) { sagSatz('wartetHier', { name }); return; }
-  if (t.modus === 'holen' || t.modus === 'bringen') return;
+  if (t.modus === 'holen' || t.modus === 'bringen' || t.modus === 'hatBall') return;
+  if (id !== 'komm' && Math.hypot(t.x - welt.held.x, t.z - welt.held.z) > 22) { sag(`${name} ist zu weit weg. Ruf „Komm“ oder geh näher hin.`); return; }
   const katze = !t.istHund, kann = d.tricks[id] || 0;
   const chance = katze ? 0.3 + Math.min(0.3, kann * 0.05) : Math.min(0.96, (id === 'komm' ? 0.75 : 0.55) + kann * 0.12);
   zaehl('uebungen'); belohnen(2); bedarf(d, 'spass', 3);   // schon das Üben wird belohnt
@@ -168,7 +174,7 @@ function leckerliGeben() {
   S.leckerli--; if (S.leckerli === 4) S.leckerliZeit = Date.now();
   t.daten.tricks[offen.id] = (t.daten.tricks[offen.id] || 0) + 0.5; offen = null;
   welt.emote(t, '🦴'); setTimeout(() => welt.emote(t, '❤️'), 500); klang('knuspern'); bedarf(t.daten, 'futter', 2);
-  if (!S.tutorial.leckerli) { S.tutorial.leckerli = 1; sag(`${satz('leckerli', { name })} Übrigens: Echte Hunde sollten nicht zu viele Leckerlis bekommen.`); }
+  if (!S.tutorial.leckerli) { S.tutorial.leckerli = 1; sag(`${satz('leckerli', { name })} Übrigens: Echte ${t.istHund ? 'Hunde' : 'Katzen'} sollten nicht zu viele Leckerlis bekommen.`); }
   else sagSatz('leckerli', { name });
   hudNeu(); aktionenNeu(true); if (!$('kommandos').hidden) kommandosNeu();
 }
@@ -176,9 +182,11 @@ function leckerliGeben() {
 // ---------- Ball werfen ----------
 function wurfBeginnen() {
   const mitZiel = (S.stat.guteWuerfe || 0) >= 3;
-  if (!welt.wurfStart(mitZiel)) { sag('Ball spielen geht im Garten und auf dem Trainingsplatz – dort ist ein sicherer Zaun.'); return; }
-  $('wurfUI').hidden = false; kmdZeigen(false); $('aktionen').innerHTML = ''; aktKey = 'wurf';
-  if (!S.tutorial.wurf) { S.tutorial.wurf = 1; sag('Dreh den Pfeil mit ⬅️ und ➡️. Tippe auf „Werfen“, wenn der Zeiger im grünen Bereich ist!'); }
+  if ($('hud').hidden) return;
+  kmdZeigen(false);
+  if (!welt.wurfStart(mitZiel)) { sag(welt.aktiv && !welt.aktiv.istHund ? 'Ball holen ist ein Hundespiel. Katzen spielen lieber zu Hause mit der Spielmaus.' : 'Ball spielen geht im Garten und auf dem Trainingsplatz – dort ist ein sicherer Zaun.'); return; }
+  $('wurfUI').hidden = false; $('aktionen').innerHTML = ''; aktKey = 'wurf';
+  if (!S.tutorial.wurf) { S.tutorial.wurf = 1; sag('Dreh den Pfeil mit den beiden Pfeil-Tasten. Tippe auf „Werfen“, wenn der Zeiger im grünen Bereich ist!'); }
   else if (mitZiel && welt.wurf.ziel && !S.tutorial.ziel) { S.tutorial.ziel = 1; sag('Neu: Siehst du den roten Ring? Versuch, den Ball genau dort landen zu lassen!'); }
 }
 function wurfLos() {
@@ -205,7 +213,7 @@ function entdeckung(e, rest) {
 }
 function leckerliGefunden(rest) {
   klang('muenze'); zaehl('fundstuecke'); belohnen(3, 1); const t = welt.aktiv; if (t && t.ort === 'garten') { welt.emote(t, '🦴'); bedarf(t.daten, 'spass', 5); }
-  if (rest === 0) { sucheLaeuft = false; welt.sucheStopp(); klang('erfolg'); welt.heldPose('cheer', 2); sag('Alle Leckerlis gefunden! Schnüffeln macht Hunde glücklich und müde.'); belohnen(6, 2); }
+  if (rest === 0) { sucheLaeuft = false; welt.sucheStopp(); klang('erfolg'); welt.heldPose('cheer', 2); sag('Alle Leckerlis gefunden! Suchen macht richtig Spaß.'); belohnen(6, 2); }
   else toast(`🦴 Gefunden! Noch ${rest}`);
   hudNeu(); aktionenNeu(true);
 }
@@ -220,7 +228,7 @@ function gestreichelt(f) {
 // ---------- Jedes Bild: Kraftanzeige und Knöpfe aktuell halten ----------
 let bildNr = 0;
 function jedesBild(w) {
-  if (w.wurf.aktiv) { $('kraftZeiger').style.left = (w.wurf.kraft * 100) + '%'; if (dreh) w.wurfDrehen(dreh * 0.03); }
+  if (w.wurf.aktiv) { $('kraftZeiger').style.left = (w.wurf.kraft * 100) + '%'; if (dreh) w.wurfDrehen(dreh * 0.03); }   // Pfeil drehen
   if (++bildNr % 15 === 0) { if (offen && Date.now() > offen.bis) offen = null; aktionenNeu(false); }
 }
 
@@ -245,6 +253,7 @@ function steuerung() {
   };
   window.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || $('hud').hidden) return;
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a, [tabindex]')) return;   // eine Taste mit Fokus behält ihre eigene Wirkung
     tasten[e.key.length === 1 ? e.key.toLowerCase() : e.key] = true; tastenEingabe();
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (welt?.wurf.aktiv) wurfLos(); else { const b = $('aktionen').querySelector('button'); b && b.click(); } }
   });
@@ -268,15 +277,16 @@ setInterval(() => {
   leckerliAuffuellen(); speichern(); hudNeu();
   const t = aktivesTier(); if (!t || Date.now() - letzterHinweis < 100000 || $('dialog').classList.contains('sichtbar')) return;
   const [key, wert] = Object.entries(t.b).sort((a, b) => a[1] - b[1])[0];
-  if (wert < 45) { letzterHinweis = Date.now(); sagSatz({ futter: 'hunger', wasser: 'durst', spass: 'spielen', pflege: 'spielen' }[key], { name: t.name }); }
+  if (wert < 45) { letzterHinweis = Date.now(); sagSatz({ futter: 'hunger', wasser: 'durst', spass: 'spielen', pflege: 'pflege' }[key], { name: t.name }); }
 }, 30000);
 
 // ---------- Los geht's ----------
 steuerung();
 document.addEventListener('pointerdown', audioWecken, { once: true });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { speichern(); zuhoerenStopp(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { speichernSofort(); zuhoerenStopp(); } });
+window.addEventListener('pagehide', speichernSofort);
 if (S.opt.musik) document.addEventListener('pointerdown', () => musik(true), { once: true });
 startSchirm();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
 window.__spiel = spiel;   // nur zum Testen
 

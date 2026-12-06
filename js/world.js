@@ -17,8 +17,8 @@ export const GEBAEUDE = [
   { id: 'tierarzt', bild: 'tierarzt', x: 54, b: 11, farbe: 0xf4f6f8, dach: 0x2f80ed },
 ];
 export const ORT_POS = {
-  zuhause: { x: 0, z: 2.5 }, garten: { x: 6, z: -14 }, laden: { x: -28, z: 2.5 }, tierheim: { x: 28, z: 2.5 },
-  tierarzt: { x: 54, z: 2.5 }, park: { x: -10, z: 21 }, training: { x: 51, z: 26 },
+  zuhause: { x: 0, z: 2.2 }, garten: { x: 6, z: -14 }, laden: { x: -28, z: 2.2 }, tierheim: { x: 28, z: 2.2 },
+  tierarzt: { x: 54, z: 2.2 }, park: { x: -10, z: 21 }, training: { x: 51, z: 26 },
 };
 const PARK = { cx: -11, cz: 46, rx: 29, rz: 19 };
 const TEICH = { x: -14, z: 46, r: 6.5 };
@@ -33,10 +33,12 @@ const QUAD = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);   // Bild steht
 const rnd = (a, b) => a + Math.random() * (b - a);
 const inRect = (p, r, m = 0) => p.x > r.x0 + m && p.x < r.x1 - m && p.z > r.z0 + m && p.z < r.z1 - m;
 
+const emojiCache = {};
 function emojiTex(zeichen, groesse = 96) {
+  if (emojiCache[zeichen]) return emojiCache[zeichen];
   const c = document.createElement('canvas'); c.width = c.height = groesse;
   const g = c.getContext('2d'); g.font = `${groesse * 0.78}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(zeichen, groesse / 2, groesse / 2 + 4);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; emojiCache[zeichen] = t; return t;
 }
 function schildTex(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
@@ -116,7 +118,7 @@ class Figur {
   // Läuft ein Stück auf ein Ziel zu. Gibt true zurück, wenn es erreicht ist.
   geheZu(tx, tz, tempo, dt, nah = 0.3) {
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
-    if (d <= nah) return true;
+    if (d <= nah || !(tempo > 0)) return true;
     const s = Math.min(d, tempo * dt); this.x += dx / d * s; this.z += dz / d * s;
     if (Math.abs(dx) > 0.15) this.dir = dx > 0 ? 1 : -1;
     return false;
@@ -139,9 +141,14 @@ class Tier extends Figur {
   haltePose(pose, sekunden, danach = null) { this.vorher = danach || (this.modus === 'pose' ? this.vorher : this.modus); this.modus = 'pose'; this.setPose(pose); this.poseZeit = sekunden; this.hop = 0; }
   update(dt) {
     const w = this.welt, h = w.held; this.t += dt;
+    // Ohne Leine bleibt jedes Tier in seinem sicheren Bereich – auch wenn die Hauptfigur hinausgeht.
+    if (ZONEN[this.ort] && w.zone !== this.ort && ['bereit', 'komm', 'bringen', 'hatBall', 'holen'].includes(this.modus)) {
+      if (w.ball.getragen || this.modus === 'holen') { w.ball.getragen = false; w.ball.liegt = false; w.ball.mesh.visible = false; }
+      this.modus = 'frei'; this.ziel = null; this.warte = 1; this.vorher = 'frei';
+    }
     if (this.modus === 'pose') {
       this.poseZeit -= dt; if (this.pose === 'bark' || this.pose === 'paw') this.hop = Math.abs(Math.sin(this.t * 9)) * 0.04;
-      if (this.poseZeit <= 0) { this.modus = this.vorher || 'frei'; this.warte = 0.5; this.ziel = null; }
+      if (this.poseZeit <= 0) { this.modus = ['frei', 'bereit', 'folgen'].includes(this.vorher || 'frei') ? this.heim() : this.vorher; this.warte = 0.5; this.ziel = null; }
     } else if (this.modus === 'folgen') {
       const d = Math.hypot(h.x - this.x, h.z - this.z);
       if (d > 1.9) { this.geheZu(h.x - h.dir * 0.6, h.z + 0.4, Math.min(this.r.speed * 1.5, 2 + d * 1.6), dt, 1.2); this.laufAnim(dt, d > 3.2); this.ruhe = 0; }
@@ -155,7 +162,7 @@ class Tier extends Figur {
       else this.laufAnim(dt, true);
     } else if (this.modus === 'holen') {
       const b = w.ball;
-      if (this.geheZu(b.x, b.z, this.r.speed * 1.7, dt, 0.5) && b.liegt) { b.mesh.visible = false; b.getragen = true; this.modus = 'hatBall'; this.poseZeit = 5; this.setPose('fetch'); this.hop = 0; w.cb.ballGeholt?.(this); }
+      if (this.geheZu(b.x, b.z, this.r.speed * 1.7, dt, 0.5) && b.liegt) { b.mesh.visible = false; b.liegt = false; b.getragen = true; this.modus = 'hatBall'; this.poseZeit = 5; this.setPose('fetch'); this.hop = 0; w.cb.ballGeholt?.(this); }
       else this.laufAnim(dt, true);
     } else if (this.modus === 'hatBall') {
       this.hop = Math.abs(Math.sin(this.t * 7)) * 0.04; this.dir = h.x > this.x ? 1 : -1;
@@ -207,7 +214,7 @@ export class Welt {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 200);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x88aa66, 2.4));
     this.schattenGeo = new THREE.CircleGeometry(1, 20); this.schattenMat = new THREE.MeshBasicMaterial({ color: 0x1b3b12, transparent: true, opacity: 0.28, depthWrite: false });
-    this.kamZiel = new THREE.Vector3(); this.baueBoden(); this.baueGebaeude(); this.baueZaeune(); this.baueNatur(); this.baueBall();
+    this.kamZiel = new THREE.Vector3(); this.kamTmp = new THREE.Vector3(); this.baueBoden(); this.baueGebaeude(); this.baueZaeune(); this.baueNatur(); this.baueBall();
     this.held = new Figur(this, 'hero', 'idle', 1.8); this.held.x = 0; this.held.z = 3; this.heldEmote = null; this.heldSchritt = 0;
     this.leineLinie = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xc0392b }));
     this.leineLinie.frustumCulled = false; this.leineLinie.visible = false; this.scene.add(this.leineLinie);
@@ -222,14 +229,20 @@ export class Welt {
   groesse() {
     const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    const hoch = w / h < 0.9; this.kamAbstand = hoch ? 16 : 12; this.kamHoehe = hoch ? 12.5 : 9.5;
+    const hoch = w / h < 0.9; this.hochkant = hoch; this.kamAbstand = hoch ? 16 : 12; this.kamHoehe = hoch ? 12.5 : 9.5;
   }
   setzeKamera(sofort) {
-    let zx = this.held.x, zz = this.held.z;
-    const b = this.ball; if (b && (b.fliegt || this.aktiv?.modus === 'holen' || this.aktiv?.modus === 'hatBall')) { zx = (zx + b.x) / 2; zz = (zz + b.z) / 2; }
-    const wf = this.wurf; if (wf.aktiv) { zx += Math.sin(wf.winkel) * 5; zz += -Math.cos(wf.winkel) * 5 + (this.kamAbstand > 14 ? 3 : 1); }   // beim Zielen dorthin schauen, wohin der Pfeil zeigt
-    const ziel = new THREE.Vector3(zx, 0.8, zz); if (sofort) this.kamZiel.copy(ziel); else this.kamZiel.lerp(ziel, 0.08);
-    const weit = wf.aktiv || (b && b.fliegt) ? 1.5 : 1; this.zoom = sofort ? weit : (this.zoom || 1) + (weit - (this.zoom || 1)) * 0.06;   // beim Werfen etwas mehr Überblick
+    const h = this.held, b = this.ball, wf = this.wurf, a = this.aktiv; let zx = h.x, zz = h.z, weit = 1;
+    const unterwegs = a && (a.modus === 'holen' || a.modus === 'hatBall' || a.modus === 'bringen');
+    if (wf.aktiv) {   // beim Zielen: Hauptfigur, Pfeil und Zielring gemeinsam im Bild
+      if (wf.ziel) { zx = (zx + wf.ziel.x) / 2; zz = (zz + wf.ziel.z) / 2; weit = 2; }
+      else { zx += Math.sin(wf.winkel) * 7; zz -= Math.cos(wf.winkel) * 7; weit = 1.5; }
+      zz += 4;   // hebt das Geschehen über die Wurf-Tasten
+    } else if (b && b.fliegt) { zx = (zx + b.x) / 2; zz = (zz + b.z) / 2; weit = 1.5; }
+    else if (unterwegs) { zx = (zx + a.x) / 2; zz = (zz + a.z) / 2; weit = Math.min(2.2, Math.max(1, Math.hypot(a.x - h.x, a.z - h.z) / 9)); }   // Hund mit Ball bleibt sichtbar
+    else if (this.hochkant) zz += 2;   // am Handy liegt unten die Steuerung
+    const ziel = this.kamTmp.set(zx, 0.8, zz); if (sofort) this.kamZiel.copy(ziel); else this.kamZiel.lerp(ziel, 0.08);
+ this.zoom = sofort ? weit : (this.zoom || 1) + (weit - (this.zoom || 1)) * 0.06;   // beim Werfen etwas mehr Überblick
     this.camera.position.set(this.kamZiel.x, this.kamHoehe * this.zoom, this.kamZiel.z + this.kamAbstand * this.zoom); this.camera.lookAt(this.kamZiel);
   }
 
@@ -249,7 +262,7 @@ export class Welt {
       f.position.set(b.x, h / 2, -1.6); this.scene.add(f);
       const koerper = new THREE.Mesh(new THREE.BoxGeometry(b.b * 0.9, h * 0.62, 4.2), new THREE.MeshLambertMaterial({ color: b.farbe })); koerper.position.set(b.x, h * 0.31, -3.75); this.scene.add(koerper);
       const dach = new THREE.Mesh(new THREE.BoxGeometry(b.b * 0.96, 0.3, 4.5), new THREE.MeshLambertMaterial({ color: b.dach })); dach.position.set(b.x, h * 0.62 + 0.15, -3.75); this.scene.add(dach);
-      this.kollision.push({ x0: b.x - b.b / 2, x1: b.x + b.b / 2, z0: -6, z1: -1.2 });
+      this.kollision.push({ x0: b.x - b.b / 2, x1: b.x + b.b / 2, z0: -6, z1: -0.3 });
       this.haeuser.push(f, koerper, dach);
       this.tueren.push({ id: b.id, x: b.x, z: -0.4 });
     }
@@ -305,7 +318,13 @@ export class Welt {
     }
     alt.forEach(t => t.entfernen());
     const neuAktiv = this.tiere.find(t => t.daten.id === aktivId) || this.tiere[0] || null;
-    if (neuAktiv !== this.aktiv) { if (this.aktiv && this.leine) { this.aktiv.modus = 'frei'; this.aktiv.ort = ZONEN[this.zone] ? this.zone : 'garten'; if (!ZONEN[this.zone]) { this.aktiv.x = rnd(-8, 8); this.aktiv.z = rnd(-24, -12); } } this.leine = false; this.aktiv = neuAktiv; }
+    if (neuAktiv !== this.aktiv) {
+      if (this.wurf.aktiv) this.wurfAbbrechen();
+      if (this.aktiv && !this.leine && !['frei', 'pose'].includes(this.aktiv.modus)) { this.aktiv.modus = 'frei'; this.aktiv.ziel = null; }
+      if (this.aktiv) this.aktiv.vorher = 'frei';
+      this.ball.getragen = false; this.ball.liegt = false; this.ball.mesh.visible = false;
+      if (this.aktiv && this.leine) { this.aktiv.modus = 'frei'; this.aktiv.ort = ZONEN[this.zone] ? this.zone : 'garten'; if (!ZONEN[this.zone]) { this.aktiv.x = rnd(-8, 8); this.aktiv.z = rnd(-24, -12); } } this.leine = false; this.aktiv = neuAktiv;
+    }
     this.welpen.forEach(w => w.entfernen()); this.welpen = [];
     if (welpenInfo && welpenInfo.stufe >= 2) for (const d of welpenInfo.kinder) this.welpen.push(new Welpe(this, d, welpenInfo.stufe));
   }
@@ -319,7 +338,7 @@ export class Welt {
   }
   kommando(id) {   // Pose-Kommandos für das aktive Tier; Ball-Kommandos siehe ballKommando
     const t = this.aktiv; if (!t) return false;
-    if (Math.hypot(t.x - this.held.x, t.z - this.held.z) > 22 || (t.ort !== 'unterwegs' && t.ort !== this.zone)) return 'zuWeit';
+    if ((id !== 'komm' && Math.hypot(t.x - this.held.x, t.z - this.held.z) > 22) || (t.ort !== 'unterwegs' && t.ort !== this.zone)) return 'zuWeit';
     t.dir = this.held.x > t.x ? 1 : -1;
     if (id === 'komm') { t.modus = 'komm'; return true; }
     const pose = { sitz: 'sit', platz: 'down', pfote: 'paw', bell: 'bark', warte: 'sit' }[id];
@@ -327,7 +346,7 @@ export class Welt {
   }
   zeigRatlos() { const t = this.aktiv; if (t) { t.haltePose('stand', 1.6, t.heim()); this.emote(t, '❓'); } }
   ballKommando(id) {
-    const t = this.aktiv; if (!t) return false;
+    const t = this.aktiv; if (!t || !t.istHund) return false;
     if (id === 'hol' && this.ball.liegt && !this.ball.getragen && t.modus !== 'holen') { t.modus = 'holen'; return true; }
     if ((id === 'bring' || id === 'komm') && t.modus === 'hatBall') { t.modus = 'bringen'; return true; }
     return false;
@@ -351,6 +370,7 @@ export class Welt {
   setzeAufmerksam(an) { this.aufmerksam = an; const t = this.aktiv; if (!t || this.leine) return; if (an && (t.modus === 'frei') && t.ort === this.zone) t.modus = 'bereit'; else if (!an && t.modus === 'bereit') { t.modus = 'frei'; t.ziel = null; t.warte = 1; } }
   werfen() {
     const w = this.wurf; if (!w.aktiv) return null;
+    if (!this.aktiv?.istHund) { this.wurfAbbrechen(); return null; }
     w.aktiv = false; this.pfeil.visible = false;
     const z = ZONEN[this.zone], h = this.held, b = this.ball, kraft = w.kraft;
     const weite = 3 + kraft * 24; let tx = h.x + Math.sin(w.winkel) * weite, tz = h.z - Math.cos(w.winkel) * weite;
@@ -396,7 +416,7 @@ export class Welt {
       const p = { x: rnd(g.x0 + 2, g.x1 - 2), z: rnd(g.z0 + 2, g.z1 - 3) }; m.position.set(p.x, 0.35, p.z); this.scene.add(m); this.suche.push({ ...p, mesh: m });
     }
   }
-  sucheStopp() { this.suche.forEach(s => this.scene.remove(s.mesh)); this.suche = []; if (this.aktiv?.modus === 'schnueffeln') this.aktiv.modus = 'frei'; }
+  sucheStopp() { this.suche.forEach(s => { this.scene.remove(s.mesh); s.mesh.material.dispose(); }); this.suche = []; if (this.aktiv?.modus === 'schnueffeln') { this.aktiv.modus = 'frei'; this.aktiv.ziel = null; this.aktiv.warte = 1; } }
   updateFunde(dt, zeit) {
     const h = this.held;
     for (let i = this.funde.length - 1; i >= 0; i--) {
@@ -408,18 +428,18 @@ export class Welt {
       for (let i = this.suche.length - 1; i >= 0; i--) {
         const s = this.suche[i], d = Math.hypot(s.x - h.x, s.z - h.z);
         s.mesh.material.opacity = d < 5 ? Math.min(1, (5 - d) / 2.5) : 0; s.mesh.position.y = 0.35 + Math.sin(zeit * 4 + i) * 0.06;
-        if (d < 1.2) { this.scene.remove(s.mesh); this.suche.splice(i, 1); this.cb.leckerliGefunden?.(this.suche.length); continue; }
+        if (d < 1.2) { this.scene.remove(s.mesh); s.mesh.material.dispose(); if (this.aktiv?.ziel === s) this.aktiv.ziel = null; this.suche.splice(i, 1); this.cb.leckerliGefunden?.(this.suche.length); continue; }
         if (d < nd) { nd = d; nah = s; }
       }
       const t = this.aktiv;   // der Hund schnüffelt in die richtige Richtung – das ist der Tipp
-      if (t && t.istHund && t.ort === 'garten' && (t.modus === 'frei' || t.modus === 'schnueffeln')) { if (nah) { t.modus = 'schnueffeln'; t.ziel = nah; } else t.modus = 'frei'; }
+      if (t && t.istHund && t.ort === 'garten' && (t.modus === 'frei' || t.modus === 'schnueffeln')) { if (nah) { t.modus = 'schnueffeln'; t.ziel = nah; } else { t.modus = 'frei'; t.ziel = null; } }
       if (!this.suche.length && t?.modus === 'schnueffeln') { t.modus = 'frei'; t.ziel = null; }
     }
   }
 
   emote(figur, zeichen) {
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTex(zeichen), transparent: true, depthTest: false })); m.scale.set(0.9, 0.9, 1);
-    m.position.set(figur.x, figur.h + 0.5, figur.z); m.renderOrder = 6; this.scene.add(m); this.effekte.push({ m, t: 0, figur });
+    m.position.set(figur.x, figur.h + 0.5, figur.z); m.renderOrder = 6; this.scene.add(m); this.effekte.push({ m, t: 0, figur });   // die Textur stammt aus dem Zwischenspeicher
   }
   heldPose(pose, sekunden = 2) { this.heldEmote = { pose, zeit: sekunden }; }
 
@@ -439,7 +459,7 @@ export class Welt {
   pruefeZone(still) {
     const h = this.held; let z = 'strasse';
     for (const [id, r] of Object.entries(ZONEN)) if (inRect(h, r)) z = id;
-    if (z !== this.zone) { const alt = this.zone; this.zone = z; if (this.wurf.aktiv) this.wurfAbbrechen(); if (z === 'park' && !this.funde.length) this.streueEntdeckungen(); this.cb.zone?.(z, alt, still); }
+    if (z !== this.zone) { const alt = this.zone; this.zone = z; if (this.wurf.aktiv) this.wurfAbbrechen(); if (this.aufmerksam) this.setzeAufmerksam(false); if (z === 'park' && !this.funde.length) this.streueEntdeckungen(); this.cb.zone?.(z, alt, still); }
   }
   frei(x, z) {
     if (x < WELT.x0 + 1 || x > WELT.x1 - 1 || z < WELT.z0 + 1 || z > WELT.z1 - 1) return false;
@@ -461,7 +481,7 @@ export class Welt {
     else { h.setPose('idle'); h.dir = 1; h.hop = Math.sin(performance.now() / 500) * 0.012 + 0.012; }
     h.sync();
     // Was ist in der Nähe? (Tür, Tor …) – für die große Aktionstaste
-    let nah = null; for (const t of this.tueren) if (Math.hypot(t.x - h.x, t.z - h.z) < 2.3) nah = t.id;
+    let nah = null; for (const t of this.tueren) if (Math.hypot(t.x - h.x, t.z - h.z) < 3.5) nah = t.id;
     if (nah !== this.nah) { this.nah = nah; this.cb.nah?.(nah); }
   }
   updateLeine() {
@@ -470,19 +490,19 @@ export class Welt {
     p.setXYZ(0, ax, 0.85, h.z + 0.05); p.setXYZ(1, (ax + bx) / 2, 0.35, (h.z + t.z) / 2 + 0.05); p.setXYZ(2, bx, t.h * 0.62, t.z + 0.05); p.needsUpdate = true;
   }
 
-  start() { if (this.laeuft) return; this.laeuft = true; this.uhr = performance.now(); this.groesse(); requestAnimationFrame(this.schleife); }
-  stopp() { this.laeuft = false; this.eingabe.x = this.eingabe.z = 0; }
+  start() { if (this.laeuft) return; this.laeuft = true; this.uhr = performance.now(); this.groesse(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.schleife); }
+  stopp() { this.laeuft = false; cancelAnimationFrame(this.raf); this.eingabe.x = this.eingabe.z = 0; }
   schleife(jetzt) {
     if (!this.laeuft) return;
     const dt = Math.min(0.05, (jetzt - this.uhr) / 1000); this.uhr = jetzt; const zeit = jetzt / 1000;
     this.updateHeld(dt); this.tiere.forEach(t => t.update(dt)); this.welpen.forEach(w => w.update(dt)); this.npc.forEach(n => n.sync());
     this.updateBall(dt); this.updateFunde(dt, zeit); this.updateLeine();
-    for (let i = this.effekte.length - 1; i >= 0; i--) { const f = this.effekte[i]; f.t += dt; f.m.position.set(f.figur.x, f.figur.h + 0.5 + f.t * 0.9, f.figur.z); f.m.material.opacity = 1 - f.t / 1.4; if (f.t > 1.4) { this.scene.remove(f.m); this.effekte.splice(i, 1); } }
+    for (let i = this.effekte.length - 1; i >= 0; i--) { const f = this.effekte[i]; f.t += dt; f.m.position.set(f.figur.x, f.figur.h + 0.5 + f.t * 0.9, f.figur.z); f.m.material.opacity = 1 - f.t / 1.4; if (f.t > 1.4) { this.scene.remove(f.m); f.m.material.dispose(); this.effekte.splice(i, 1); } }
     this.setzeKamera(false);
     const hinten = this.held.z < -5.5; if (hinten !== this.hinten) { this.hinten = hinten; this.haeuser.forEach(m => { m.visible = !hinten; }); }   // Häuser ausblenden, wenn man dahinter im Garten steht
     for (const m of this.deko) m.quaternion.copy(this.camera.quaternion);
     this.renderer.render(this.scene, this.camera);
     this.cb.bild?.(this);
-    requestAnimationFrame(this.schleife);
+    this.raf = requestAnimationFrame(this.schleife);
   }
 }

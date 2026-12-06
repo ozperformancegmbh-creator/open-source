@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pfotenfreunde – Mein Tierabenteuer</title>
 <meta name="description" content="Ein liebevolles Tierabenteuer für Kinder: Haustier aufnehmen, versorgen, Gassi gehen, Tricks üben und Ball spielen.">
 <meta name="theme-color" content="#ffd23f">
@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<canvas id="welt" aria-label="Spielwelt"></canvas>
+<canvas id="welt" role="img" aria-label="Spielwelt"></canvas>
 
 <div id="hud" hidden>
   <div id="oben">
@@ -26,7 +26,7 @@
     </div>
   </div>
   <div id="ortSchild"></div>
-  <div id="joystick" aria-label="Laufen"><div id="knauf"></div></div>
+  <div id="joystick" role="img" aria-label="Laufen"><div id="knauf"></div></div>
   <div id="aktionen"></div>
   <div id="kommandos" hidden></div>
   <div id="wurfUI" hidden>
@@ -51,7 +51,7 @@
   <button class="rund" id="dialogNochmal" aria-label="Noch einmal anhören">🔁</button>
 </div>
 
-<div id="zuhoeren">
+<div id="zuhoeren" role="alertdialog" aria-label="Mikrofon hört zu">
   <div class="mikro">🎤</div>
   <b>Ich höre zu …</b>
   <span>Sag ein Kommando, zum Beispiel „Sitz“.</span>

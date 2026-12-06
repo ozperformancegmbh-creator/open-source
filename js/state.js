@@ -20,12 +20,24 @@ export let S = neu();
 
 export function laden() {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) S = Object.assign(neu(), JSON.parse(raw));
-  } catch (e) { console.warn('Spielstand konnte nicht gelesen werden', e); }
+    const raw = localStorage.getItem(KEY), p = raw && JSON.parse(raw);
+    if (p && typeof p === 'object') {
+      // Auch ein alter oder beschädigter Spielstand darf die App nie am Starten hindern.
+      const n = neu();
+      S = Object.assign(neu(), p);
+      for (const k of ['opt', 'stat', 'tutorial']) S[k] = Object.assign(n[k], p[k] && typeof p[k] === 'object' ? p[k] : {});
+      for (const k of ['tiere', 'besitz', 'abzeichen', 'album', 'funde']) if (!Array.isArray(S[k])) S[k] = [];
+      S.tiere = S.tiere.filter(t => t && BREEDS[t.rasse]);
+      for (const t of S.tiere) {
+        t.b = Object.assign({ futter: 70, wasser: 70, spass: 60, pflege: 60 }, t.b); t.tricks ||= {};
+        for (const k in t.b) if (!Number.isFinite(t.b[k])) t.b[k] = 60;
+      }
+      for (const k of ['muenzen', 'punkte', 'leckerli', 'futter', 'tricksGesamt', 'leckerliZeit']) if (!Number.isFinite(S[k])) S[k] = n[k];
+    }
+  } catch (e) { console.warn('Spielstand konnte nicht gelesen werden', e); S = neu(); }
   // Sanfte Zeit-Wirkung: Bedürfnisse sinken langsam, aber nie unter 35 %. Kein schlechtes Gewissen.
-  const std = Math.min(24, (Date.now() - (S.zuletzt || Date.now())) / 36e5);
-  for (const t of S.tiere) for (const k of ['futter', 'wasser', 'spass', 'pflege']) t.b[k] = Math.max(35, t.b[k] - std * 6);
+  const std = Math.max(0, Math.min(24, (Date.now() - (S.zuletzt || Date.now())) / 36e5));
+  for (const t of S.tiere) for (const k of ['futter', 'wasser', 'spass', 'pflege']) t.b[k] = Math.min(t.b[k], Math.max(35, t.b[k] - std * 6));
   // Leckerlis füllen sich von selbst wieder auf (alle 20 Minuten eins, höchstens 5).
   leckerliAuffuellen();
   return S;
@@ -40,13 +52,14 @@ let timer = null;
 export function speichern() {
   S.zuletzt = Date.now();
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn('Speichern nicht möglich', e); }
-  }, 150);
+  timer = setTimeout(schreiben, 150);
   listeners.forEach(f => f(S));
 }
+function schreiben() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn('Speichern nicht möglich', e); } }
+// Sofort schreiben, wenn die Seite in den Hintergrund geht – sonst könnte die letzte Aktion verloren gehen.
+export function speichernSofort() { S.zuletzt = Date.now(); clearTimeout(timer); schreiben(); }
 export function beiAenderung(f) { listeners.add(f); }
-export function zuruecksetzen() { localStorage.removeItem(KEY); S = neu(); speichern(); }
+export function zuruecksetzen() { try { localStorage.removeItem(KEY); } catch (e) { } S = neu(); speichernSofort(); }
 
 export const aktivesTier = () => S.tiere.find(t => t.id === S.aktiv) || S.tiere[0] || null;
 export const rasse = t => BREEDS[t.rasse];
@@ -63,7 +76,7 @@ export function bedarf(t, key, plus) { t.b[key] = Math.max(0, Math.min(100, t.b[
 
 export function erinnerung(icon, text) {
   S.album.unshift({ icon, text, zeit: Date.now() });
-  if (S.album.length > 60) S.album.length = 60;
+  if (S.album.length > 300) S.album.length = 300;
 }
 
 // Punkte und Münzen. Es gibt immer auch Punkte fürs Versuchen.

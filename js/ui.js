@@ -1,6 +1,6 @@
 // Kleine Helfer für die Oberfläche, die von allen Teilen benutzt werden.
 import { S, zaehle, aktivesTier } from './state.js';
-import { sagSatz } from './speech.js';
+import { sagSatz, blaseWeg, zuhoerenStopp } from './speech.js';
 import { klang } from './audio.js';
 
 export const $ = id => document.getElementById(id);
@@ -9,12 +9,13 @@ export const spiel = { welt: null, zurWelt: null, hudNeu: null, reise: null, rau
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function zeige(html) {
+  blaseWeg(); zuhoerenStopp();   // alte Sprechblasen und das Mikrofon bleiben nicht über einem Menü stehen
   const s = $('schirm'); s.innerHTML = html; s.classList.add('offen'); s.scrollTop = 0;
   $('hud').hidden = true; spiel.welt?.stopp();
   $('dialog').classList.toggle('unten', html.includes('class="seite'));   // auf Menü-Seiten steht die Sprechblase unten
   return s;
 }
-export function schliesse() { const s = $('schirm'); s.classList.remove('offen'); s.innerHTML = ''; $('dialog').classList.remove('unten'); }
+export function schliesse() { const s = $('schirm'); s.classList.remove('offen'); s.innerHTML = ''; $('dialog').classList.remove('unten'); blaseWeg(); }
 export function klick(sel, fn) { $('schirm').querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { klang('klick'); fn(el, e); })); }
 
 let toastTimer;
