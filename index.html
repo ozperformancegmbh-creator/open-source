@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Pfotenfreunde – Mein Tierabenteuer</title>
+<meta name="description" content="Ein liebevolles Tierabenteuer für Kinder: Haustier aufnehmen, versorgen, Gassi gehen, Tricks üben und Ball spielen.">
+<meta name="theme-color" content="#ffd23f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="welt" aria-label="Spielwelt"></canvas>
+
+<div id="hud" hidden>
+  <div id="oben">
+    <button id="tierChip" class="chip" aria-label="Mein Tier"></button>
+    <div id="werte" class="chip"></div>
+    <div id="menue">
+      <button class="rund" id="btnKarte" aria-label="Karte">🗺️</button>
+      <button class="rund" id="btnSpiele" aria-label="Spiele">🎮</button>
+      <button class="rund" id="btnAlbum" aria-label="Album">📖</button>
+      <button class="rund" id="btnOpt" aria-label="Einstellungen">⚙️</button>
+    </div>
+  </div>
+  <div id="ortSchild"></div>
+  <div id="joystick" aria-label="Laufen"><div id="knauf"></div></div>
+  <div id="aktionen"></div>
+  <div id="kommandos" hidden></div>
+  <div id="wurfUI" hidden>
+    <div class="reihe eng">
+      <div id="kraftRahmen"><div id="kraftZeiger"></div></div>
+      <button class="rund" id="wurfMikro" aria-label="Werfen sagen">🎤</button>
+      <button class="rund" id="wurfAbbruch" aria-label="Abbrechen">✖</button>
+    </div>
+    <div class="reihe eng">
+      <button class="knopf" id="wurfLinks" aria-label="Pfeil nach links drehen">⬅️</button>
+      <button class="knopf gross gruen" id="wurfLos">🎾 Werfen!</button>
+      <button class="knopf" id="wurfRechts" aria-label="Pfeil nach rechts drehen">➡️</button>
+    </div>
+  </div>
+</div>
+
+<div id="schirm"></div>
+
+<div id="dialog" role="status" aria-live="polite">
+  <img id="dialogBild" src="assets/hero/mouth0.webp" alt="" data-wer="held">
+  <div class="blase"><b id="dialogName"></b><span id="dialogText"></span></div>
+  <button class="rund" id="dialogNochmal" aria-label="Noch einmal anhören">🔁</button>
+</div>
+
+<div id="zuhoeren">
+  <div class="mikro">🎤</div>
+  <b>Ich höre zu …</b>
+  <span>Sag ein Kommando, zum Beispiel „Sitz“.</span>
+  <button class="knopf gross rot" id="zuhoerenStopp">⏹ Stopp</button>
+</div>
+
+<div id="toast"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
