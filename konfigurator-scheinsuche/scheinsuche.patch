@@ -1,0 +1,236 @@
+diff -ruN a/css/konfigurator.css b/css/konfigurator.css
+--- a/css/konfigurator.css	2026-12-29 18:27:01.612727006 +0000
++++ b/css/konfigurator.css	2026-12-29 18:27:01.620590955 +0000
+@@ -470,3 +470,14 @@
+ .dq-zu.fertig { background: var(--urlaub); color: #04140b; }
+ .dq-fenster iframe { flex: 1; width: 100%; border: 0; background: #15171c; }
+ @media (max-width: 560px) { .dq-overlay { padding: 0; } .dq-fenster { border-radius: 0; border: 0; } }
++
++/* Suche mit Fahrzeugschein (HSN/TSN oder FIN) */
++.schein-suche { border: 1px solid var(--line-2); border-radius: 12px; padding: .8rem 1rem; margin-bottom: 1.2rem; }
++.schein-suche > summary { cursor: pointer; font-weight: 700; }
++.schein-suche[open] > summary { margin-bottom: 1rem; }
++.schein-suche .btn { margin-top: .8rem; }
++.schein-suche input.fehlt { border-color: var(--red); }
++.schein-oder { text-align: center; color: var(--muted); margin: .6rem 0; font-size: .85rem; }
++.schein-meldung { margin: .6rem 0 0; font-weight: 600; }
++.schein-meldung:empty { display: none; }
++.schein-vorschlag { margin-bottom: 1.2rem; }
+diff -ruN a/index.html b/index.html
+--- a/index.html	2026-12-29 18:27:01.610227816 +0000
++++ b/index.html	2026-12-29 18:27:01.618129745 +0000
+@@ -12,7 +12,7 @@
+   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+   <link rel="manifest" href="manifest.webmanifest">
+   <link rel="stylesheet" href="css/oz-design.css?v=20261206a">
+-  <link rel="stylesheet" href="css/konfigurator.css?v=20261206i">
++  <link rel="stylesheet" href="css/konfigurator.css?v=20261229a">
+ </head>
+ <body>
+   <header class="top">
+@@ -47,6 +47,7 @@
+   <script src="js/i18n-texte.js?v=20261228b"></script>
+   <script src="js/info-texte.js?v=20261206a"></script>
+   <script src="js/i18n.js?v=20261206a"></script>
+-  <script src="js/app.js?v=20261228b"></script>
++  <script src="js/schein.js?v=20261229a"></script>
++  <script src="js/app.js?v=20261229a"></script>
+ </body>
+ </html>
+diff -ruN a/js/app.js b/js/app.js
+--- a/js/app.js	2026-12-29 18:27:01.611540638 +0000
++++ b/js/app.js	2026-12-29 18:27:01.619391595 +0000
+@@ -488,7 +488,7 @@
+       ${fuss()}`;
+     app.querySelectorAll('[data-zurueck]').forEach((b) => b.onclick = () => {
+       const k = b.dataset.zurueck;
+-      if (k === 'marke') { a.marke = ''; a.modell = ''; a.jahr = ''; a.kraft = ''; } else if (k === 'modell') { a.modell = ''; a.jahr = ''; a.kraft = ''; }
++      if (k === 'marke') { a.hsn = ''; a.tsn = ''; a.fin = ''; a.vorschlag = null; a.marke = ''; a.modell = ''; a.jahr = ''; a.kraft = ''; } else if (k === 'modell') { a.modell = ''; a.jahr = ''; a.kraft = ''; }
+       else if (k === 'jahr') { a.jahr = ''; a.kraft = ''; } else if (k === 'kraft') a.kraft = '';
+       a.hyb = '';   // Hybrid-Frage hängt an Kraftstoff/Baujahr → immer neu beantworten
+       speichern(); seiteStart();
+@@ -538,13 +538,34 @@
+ 
+   function schrittMarke() {
+     const box = $('#wahlBox'), alle = Object.keys(OZ.marken.alle).sort((x, y) => norm(x).localeCompare(norm(y)));
+-    box.innerHTML = `<h2>Marke wählen</h2>
++    const a = S.auswahl;
++    box.innerHTML = `<details class="schein-suche" ${a.hsn || a.fin ? 'open' : ''}><summary>Mit Fahrzeugschein suchen (HSN/TSN oder FIN)</summary>
++        <form id="scheinForm" novalidate>
++          <div class="hsn-row"><label>HSN (Feld 2.1)<input name="hsn" inputmode="numeric" maxlength="4" placeholder="0005" autocomplete="off" value="${esc(a.hsn)}"></label>
++            <label>TSN (Feld 2.2)<input name="tsn" maxlength="10" placeholder="AUX" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(a.tsn)}"></label></div>
++          <p class="schein-oder">oder</p>
++          <label>FIN (Feld E)<input class="fin-input" name="fin" maxlength="25" placeholder="17 Zeichen" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(a.fin)}"></label>
++          <p class="schein-meldung" id="scheinMeldung" role="alert"></p>
++          <button class="btn primary wide" type="submit">Fahrzeug suchen</button>
++          <p class="feld-hilfe">Die Nummern übernehmen wir automatisch in Ihre Terminanfrage.</p>
++        </form></details>
++      <h2>Marke wählen</h2>
+       <div class="marken-top">${OZ.marken.beliebt.map((m) => { const bild = markeBild(m); return `<button class="marke-k" data-marke="${esc(m)}">
+         ${bild ? `<img src="${bild}" alt="" loading="lazy">` : ''}<span class="mk-name"><b>${esc(OZ.marken.kuerzel[m] || m)}</b><small>${esc(m)}</small></span></button>`; }).join('')}</div>
+       <div class="suchfeld"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+         <input id="markeSuche" type="search" placeholder="Marke suchen …" autocomplete="off"></div>
+       <h3 class="az-titel">Alle Marken A–Z</h3>
+       <div class="marken-az" id="markenAz">${alle.map((m) => `<button class="marke-z" data-marke="${esc(m)}">${esc(m)}</button>`).join('')}</div>`;
++    // Suche mit Fahrzeugschein (schein.js): Marke setzen, Modell-Vorschläge merken – Modell/Motor bestätigt der Kunde
++    $('#scheinForm').onsubmit = (e) => {
++      e.preventDefault();
++      const form = e.target, r = OZ.scheinSuche({ hsn: form.hsn.value, tsn: form.tsn.value, fin: form.fin.value });
++      form.querySelectorAll('.fehlt').forEach((x) => x.classList.remove('fehlt'));
++      if (r.fehler) { $('#scheinMeldung').textContent = r.fehler; form.elements[r.feld].classList.add('fehlt'); form.elements[r.feld].focus(); return; }
++      Object.assign(a, { hsn: r.hsn, tsn: r.tsn, fin: r.fin, vorschlag: r.modelle });
++      if (r.marke) { weiter('marke', r.marke); return; }
++      speichern(); $('#scheinMeldung').textContent = 'Marke nicht erkannt – bitte unten auswählen. Ihre Nummern sind gespeichert.';
++    };
+     box.querySelectorAll('[data-marke]').forEach((b) => b.onclick = () => weiter('marke', b.dataset.marke));
+     $('#markeSuche').oninput = (e) => { const q = norm(e.target.value); box.querySelectorAll('.marke-z').forEach((b) => { b.hidden = q && !norm(b.dataset.marke).includes(q); }); };
+   }
+@@ -552,8 +573,12 @@
+   function schrittModell() {
+     const a = S.auswahl, box = $('#wahlBox'), liste = OZ.marken.alle[a.marke] || [];
+     // alle Modelle gleich: der Festpreis kommt über das Getriebe, nicht über eine Markierung
++    const vor = (a.vorschlag || []).filter((m) => liste.includes(m));   // aus der Suche mit Fahrzeugschein
++    const kachel = (m) => { const b = modellBild(a.marke, m); return `<button class="modell-k${b ? ' mit-bild' : ''}" data-modell="${esc(m)}">${b ? `<img src="${b}" alt="" loading="lazy">` : ''}<span>${esc(m)}</span></button>`; };
+     box.innerHTML = `<h2>${esc(a.marke)} – Modell wählen</h2>
+-      <div class="modelle">${liste.map((m) => { const b = modellBild(a.marke, m); return `<button class="modell-k${b ? ' mit-bild' : ''}" data-modell="${esc(m)}">${b ? `<img src="${b}" alt="" loading="lazy">` : ''}<span>${esc(m)}</span></button>`; }).join('')}</div>
++      ${vor.length ? `<h3 class="az-titel">Passend zu Ihrer Nummer</h3><div class="modelle schein-vorschlag">${vor.map(kachel).join('')}</div><h3 class="az-titel">Alle Modelle</h3>`
++        : a.hsn || a.fin ? '<p class="feld-hilfe" style="margin:-.3rem 0 .8rem">Marke erkannt. Bitte wählen Sie noch Ihr Modell.</p>' : ''}
++      <div class="modelle">${liste.map(kachel).join('')}</div>
+       <form class="frei-zeile" id="modellFrei"><input name="m" placeholder="Modell nicht dabei? Hier eintragen" autocomplete="off" oninput="this.form.querySelector('button').disabled = !this.value.trim()"><button class="btn" disabled>Weiter</button></form>`;
+     box.querySelectorAll('[data-modell]').forEach((b) => b.onclick = () => weiter('modell', b.dataset.modell));
+     $('#modellFrei').onsubmit = (e) => { e.preventDefault(); const v = e.target.m.value.trim(); if (v) weiter('modell', v); };
+@@ -824,8 +849,13 @@
+ 
+   /* Auswahl oben (Marke, Modell, Baujahr, Kraftstoff, „Motor nicht dabei?“) wieder auf das gewählte Fahrzeug zurückstellen –
+      genau so, wie sie bei der Fahrzeugwahl war (S.fzAuswahl), sonst aus den Fahrzeugdaten */
++  // Nummern aus der Fahrzeugschein-Suche in die Terminanfrage übernehmen
++  function scheinUebernehmen(a) {
++    for (const n of ['hsn', 'tsn', 'fin']) if (a[n]) (S.kontakt ||= {})[n] = a[n];
++  }
+   function hybUebernehmen(f) {
+     const a = S.auswahl || {}, alt = S.fzAuswahl;
++    if (a.marke === f.marke && a.modell === f.modell) scheinUebernehmen(a);
+     if (alt && a.hyb && a.hyb !== alt.hyb && a.marke === alt.marke && a.modell === alt.modell) S.fzAuswahl = { ...alt, hyb: a.hyb };
+   }
+   function auswahlZurueck() {
+@@ -844,7 +874,8 @@
+       }
+       S.wahl = {}; S.termin = null;
+     }
+-    if (S.fz !== id && S.kontakt) S.kontakt.fin = '';   // Fahrgestellnummer gehört zum Fahrzeug
++    if (S.fz !== id && S.kontakt) { S.kontakt.fin = ''; S.kontakt.hsn = ''; S.kontakt.tsn = ''; }   // Nummern gehören zum Fahrzeug
++    if (!(neu && neu.nurGetriebe)) scheinUebernehmen(S.auswahl || {});
+     if (neu) S.eigenFz = neu;
+     S.fz = id;
+     S.fzAuswahl = { ...(S.auswahl || {}) }; S.fzEigenWahl = { ...(S.eigenWahl || {}) };   // für „Abbrechen“ / „Weiter mit …“
+@@ -1416,7 +1447,7 @@
+         </div>
+         <label id="mailFeld">E-Mail-Adresse <span class="opt-hinweis">${(k.kanal || 'whatsapp') === 'mail' ? '<i class="stern">*</i>' : '(freiwillig)'}</span><input name="mail" type="email" autocomplete="email" placeholder="name@beispiel.de" value="${esc(k.mail)}"></label>
+         ${f.nurGetriebe ? `<label>Ihr Fahrzeug – Marke und Modell <i class="stern">*</i><input name="fzfrei" placeholder="z. B. VW Tiguan 2.0 TDI" maxlength="80" autocomplete="off" value="${esc(k.fzfrei || '')}"></label>` : ''}
+-        ${r.hybrid ? `<label>Fahrgestellnummer <i class="stern">*</i><input name="fin" maxlength="25" placeholder="17 Zeichen" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(k.fin)}" style="text-transform:uppercase"></label>
++        ${r.hybrid || k.fin ? `<label>Fahrgestellnummer${r.hybrid ? ' <i class="stern">*</i>' : ''}<input name="fin" maxlength="25" placeholder="17 Zeichen" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(k.fin)}" style="text-transform:uppercase"></label>
+         <p class="feld-hilfe" style="margin:-.4rem 0 .8rem">Steht im Fahrzeugschein unter <b>E</b>.</p>` : ''}
+         <div class="row2">
+           <label>Kennzeichen${dqOffen() ? ' <i class="stern">*</i>' : ''}<input name="kz" placeholder="BO-OZ 123" autocomplete="off" maxlength="15" value="${esc(k.kz)}"></label>
+@@ -1658,7 +1689,7 @@
+     if (km && !/^[\d.]+$/.test(km)) ungueltig.push(['km', 'Bitte beim Kilometerstand nur Ziffern eingeben']);
+     if (kz && !/^[A-Za-zÄÖÜäöü0-9 -]+$/.test(kz)) ungueltig.push(['kz', 'Bitte beim Kennzeichen nur Buchstaben, Ziffern und Bindestrich eingeben']);
+     // Hybrid: Fahrgestellnummer ist Pflicht – 17 Zeichen, ohne I, O, Q (Leerzeichen und Bindestriche zählen nicht)
+-    const fin = HY() ? String(fd.get('fin') || '').toUpperCase().replace(/[\s-]/g, '') : '';
++    const fin = String(fd.get('fin') || '').toUpperCase().replace(/[\s-]/g, '');   // ohne Hybrid freiwillig (aus der Fahrzeugschein-Suche)
+     if (HY() && !fin) fehlt.push('Fahrgestellnummer');
+     else if (fin && !/^[A-HJ-NPR-Z0-9]{17}$/.test(fin)) ungueltig.push(['fin', 'Bitte die Fahrgestellnummer prüfen: genau 17 Zeichen, ohne die Buchstaben I, O und Q']);
+     if (!fd.get('ds')) fehlt.push('Einverständnis');
+@@ -1716,7 +1747,7 @@
+       }
+       btn.disabled = false; btn.innerHTML = alt;
+     }
+-    kontakt.msg = [dq && dq.dqNr ? `Kundeninfo DQ381 online bestätigt: ${dq.dqNr}` : '', hsn || tsn ? `HSN ${hsn || '?'} · TSN ${tsn || '?'}` : '', fin ? `FIN ${fin}` : '', fin ? 'Hybrid: Preis auf Anfrage – Ölwanne prüfen' : '', unbekannt ? 'Getriebe unbekannt – bitte prüfen' : '', kontakt.msg].filter(Boolean).join(' · ');
++    kontakt.msg = [dq && dq.dqNr ? `Kundeninfo DQ381 online bestätigt: ${dq.dqNr}` : '', hsn || tsn ? `HSN ${hsn || '?'} · TSN ${tsn || '?'}` : '', fin ? `FIN ${fin}` : '', fin && HY() ? 'Hybrid: Preis auf Anfrage – Ölwanne prüfen' : '', unbekannt ? 'Getriebe unbekannt – bitte prüfen' : '', kontakt.msg].filter(Boolean).join(' · ');
+     r = berechne();   // Positionen neu (Zeile „Kundeninformation bestätigt“ mit Vorgangsnummer)
+     const fzText = (f.nurGetriebe ? `${fzFrei} · ${getriebe(f).name}` : f.eigen ? `${f.marke} ${f.modell} (${f.baujahr}) · ${f.kraftstoff}${unbekannt ? '' : ' · ' + getriebe(f).name}` : `${fzName(f)} ${f.motor}`)
+       + (!f.nurGetriebe && hybText() ? ` · ${hybText()}` : '');   // Mildhybrid / Vollhybrid / Plug-in-Hybrid (Kundenangabe)
+diff -ruN a/js/schein.js b/js/schein.js
+--- a/js/schein.js	1970-01-01 00:00:00.000000000 +0000
++++ b/js/schein.js	2026-12-29 18:27:01.621982380 +0000
+@@ -0,0 +1,80 @@
++/* =========================================================
++   OZ Konfigurator – SUCHE MIT FAHRZEUGSCHEIN (HSN/TSN oder FIN)
++   ---------------------------------------------------------
++   Läuft komplett im Browser: die FIN wird an keinen fremden Dienst geschickt.
++   Erkannt wird:
++   · FIN  → Marke (erste 3 Zeichen), bei Mercedes-Benz und VW-Konzern auch Modell-Vorschläge
++   · HSN  → Marke
++   · HSN+TSN → genaues Modell, SOBALD es in OZ.tsnListe steht (unten)
++   Motor und Getriebe wählt der Kunde weiterhin selbst.
++   Muss nach daten.js, marken.js, motoren.js und i18n-texte.js, aber vor app.js geladen werden.
++   ========================================================= */
++window.OZ = window.OZ || {};
++
++/* TSN-Liste: 'HSN/TSN': ['Marke', ['Modell', …]] – Schreibweise genau wie in marken.js.
++   Nur geprüfte Einträge aufnehmen (z. B. vom Fahrzeugschein eines Kundenfahrzeugs). */
++OZ.tsnListe = OZ.tsnListe || {};
++
++(function () {
++  // weitere Herstellerkennungen (Ergänzung zu OZ.finHersteller in daten.js)
++  const FIN_MARKE = Object.assign({ TRU: 'Audi', '5UX': 'BMW', WMW: 'Mini', VF1: 'Renault', VF3: 'Peugeot', VF7: 'Citroën', UU1: 'Dacia',
++    YV1: 'Volvo', SAL: 'Land Rover', TMA: 'Hyundai', KMH: 'Hyundai', ZFA: 'Fiat', ZAR: 'Alfa Romeo' }, OZ.finHersteller);
++
++  // VW-Konzern: Zeichen 7–8 der FIN = Typ. Nur Vorschläge, der Kunde bestätigt das Modell.
++  const VAG = {
++    'VW': { AU: ['Golf', 'Golf Variant', 'Golf Sportsvan'], CD: ['Golf', 'Golf Variant'], '6R': ['Polo'], AW: ['Polo'],
++      '3C': ['Passat', 'Passat Variant', 'Passat CC / CC'], '3H': ['Arteon'], '5N': ['Tiguan', 'Tiguan Allspace'], A1: ['T-Roc'], C1: ['T-Cross'],
++      '1T': ['Touran'], '7N': ['Sharan'], '7L': ['Touareg'], '7P': ['Touareg'], CR: ['Touareg'], '2H': ['Amarok'] },
++    'Audi': { '8X': ['A1'], GB: ['A1'], '8P': ['A3', 'A3 Sportback', 'S3', 'RS3'], '8V': ['A3', 'A3 Sportback', 'S3', 'RS3'], GY: ['A3', 'A3 Sportback', 'S3', 'RS3'],
++      GA: ['Q2'], '8U': ['Q3'], F3: ['Q3'], '8K': ['A4', 'A4 Avant', 'A4 Allroad', 'S4', 'RS4'], F4: ['A4', 'A4 Avant', 'A4 Allroad', 'S4', 'RS4'],
++      '8T': ['A5', 'A5 Sportback', 'S5', 'RS5'], F5: ['A5', 'A5 Sportback', 'S5', 'RS5'], '4G': ['A6', 'A6 Avant', 'A6 Allroad', 'A7', 'S6', 'S7', 'RS6', 'RS7'],
++      F2: ['A6', 'A6 Avant', 'A6 Allroad', 'A7', 'S6', 'S7', 'RS6', 'RS7'], '8R': ['Q5', 'SQ5'], FY: ['Q5', 'SQ5'], '4L': ['Q7'], '4M': ['Q7', 'SQ7'],
++      '4H': ['A8', 'S8'], F8: ['A8', 'S8'], '8J': ['TT'], FV: ['TT'] },
++    'Škoda': { '1Z': ['Octavia', 'Octavia Combi'], NE: ['Octavia', 'Octavia Combi'], NX: ['Octavia', 'Octavia Combi'], '3T': ['Superb', 'Superb Combi'],
++      NP: ['Superb', 'Superb Combi'], NJ: ['Fabia'], NS: ['Kodiaq'], NU: ['Karoq'], '5L': ['Yeti'], '5J': ['Fabia', 'Roomster'] },
++    'Seat': { '1P': ['Leon'], '5F': ['Leon', 'Leon ST'], KL: ['Leon', 'Leon ST'], '6J': ['Ibiza'], KJ: ['Ibiza', 'Arona'], KH: ['Ateca'], KN: ['Tarraco'], '7N': ['Alhambra'] }
++  };
++  const inListe = (marke, modelle) => modelle.filter((m) => (OZ.marken.alle[marke] || []).includes(m));
++
++  function modelleAusFin(marke, fin) {
++    if (marke === 'Mercedes-Benz') {
++      // Zeichen 4–6 = Baureihe (WDD205… → 205); Modelle dazu aus dem Motorenkatalog
++      const br = fin.slice(3, 6); if (!/^\d{3}$/.test(br)) return [];
++      const m = (OZ.motorKatalog || []).filter((k) => k.marke === marke && (String(k.baureihe).match(/\d{3}/g) || []).includes(br)).map((k) => k.modell);
++      return inListe(marke, [...new Set(m)]);
++    }
++    return inListe(marke, (VAG[marke] || {})[fin.slice(6, 8)] || []);
++  }
++
++  /* Eingabe prüfen und auswerten → { fehler } oder { hsn, tsn, fin, marke, modelle } (marke '' = nicht erkannt) */
++  OZ.scheinSuche = (eingabe) => {
++    const sauber = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
++    const fin = sauber(eingabe.fin), hsn = sauber(eingabe.hsn), tsn = sauber(eingabe.tsn).slice(0, 3);   // Feld 2.2 ist länger, nur die ersten 3 Zeichen sind die TSN
++    if (!fin && !hsn && !tsn) return { fehler: 'Bitte HSN und TSN oder die FIN eintragen.', feld: 'hsn' };
++    if (fin && !/^[A-HJ-NPR-Z0-9]{17}$/.test(fin)) return { fehler: 'Bitte die FIN prüfen: genau 17 Zeichen, ohne die Buchstaben I, O und Q.', feld: 'fin' };
++    if ((hsn || tsn) && !/^\d{4}$/.test(hsn)) return { fehler: 'Bitte die HSN prüfen: 4 Ziffern aus Feld 2.1.', feld: 'hsn' };
++    if (hsn && tsn.length !== 3 && !fin) return { fehler: 'Bitte die TSN prüfen: die ersten 3 Zeichen aus Feld 2.2.', feld: 'tsn' };
++    const genau = OZ.tsnListe[`${hsn}/${tsn}`];
++    const marke = genau ? genau[0] : FIN_MARKE[fin.slice(0, 3)] || OZ.hsnHersteller[hsn] || '';
++    return { hsn, tsn, fin, marke, modelle: genau ? inListe(marke, genau[1]) : fin ? modelleAusFin(marke, fin) : [] };
++  };
++
++  /* ---------- Übersetzungen ---------- */
++  const T = [
++    ['Mit Fahrzeugschein suchen (HSN/TSN oder FIN)', 'Search by registration document (HSN/TSN or VIN)', 'Ruhsatla ara (HSN/TSN veya şasi no)', 'Пошук за техпаспортом (HSN/TSN або VIN)', 'Поиск по техпаспорту (HSN/TSN или VIN)'],
++    ['oder', 'or', 'veya', 'або', 'или'],
++    ['FIN (Feld E)', 'VIN (field E)', 'Şasi no (alan E)', 'VIN (поле E)', 'VIN (поле E)'],
++    ['17 Zeichen', '17 characters', '17 karakter', '17 символів', '17 символов'],
++    ['Fahrzeug suchen', 'Find vehicle', 'Aracı bul', 'Знайти авто', 'Найти авто'],
++    ['Die Nummern übernehmen wir automatisch in Ihre Terminanfrage.', 'We add these numbers to your appointment request automatically.', 'Bu numaraları randevu talebinize otomatik olarak ekleriz.', 'Ці номери ми автоматично додамо до Вашої заявки.', 'Эти номера мы автоматически добавим в Вашу заявку.'],
++    ['Bitte HSN und TSN oder die FIN eintragen.', 'Please enter HSN and TSN, or the VIN.', 'Lütfen HSN ve TSN ya da şasi numarasını girin.', 'Введіть HSN і TSN або VIN.', 'Введите HSN и TSN или VIN.'],
++    ['Bitte die FIN prüfen: genau 17 Zeichen, ohne die Buchstaben I, O und Q.', 'Please check the VIN: exactly 17 characters, without the letters I, O and Q.', 'Lütfen şasi numarasını kontrol edin: tam 17 karakter, I, O ve Q harfleri olmadan.', 'Перевірте VIN: рівно 17 символів, без літер I, O та Q.', 'Проверьте VIN: ровно 17 символов, без букв I, O и Q.'],
++    ['Bitte die HSN prüfen: 4 Ziffern aus Feld 2.1.', 'Please check the HSN: 4 digits from field 2.1.', 'Lütfen HSN numarasını kontrol edin: 2.1 alanındaki 4 rakam.', 'Перевірте HSN: 4 цифри з поля 2.1.', 'Проверьте HSN: 4 цифры из поля 2.1.'],
++    ['Bitte die TSN prüfen: die ersten 3 Zeichen aus Feld 2.2.', 'Please check the TSN: the first 3 characters from field 2.2.', 'Lütfen TSN numarasını kontrol edin: 2.2 alanındaki ilk 3 karakter.', 'Перевірте TSN: перші 3 символи з поля 2.2.', 'Проверьте TSN: первые 3 символа из поля 2.2.'],
++    ['Marke nicht erkannt – bitte unten auswählen. Ihre Nummern sind gespeichert.', 'Make not recognised – please select it below. Your numbers are saved.', 'Marka tanınamadı – lütfen aşağıdan seçin. Numaralarınız kaydedildi.', 'Марку не розпізнано – виберіть її нижче. Ваші номери збережено.', 'Марка не распознана – выберите её ниже. Ваши номера сохранены.'],
++    ['Passend zu Ihrer Nummer', 'Matching your number', 'Numaranıza uygun', 'Відповідно до Вашого номера', 'Подходит к Вашему номеру'],
++    ['Alle Modelle', 'All models', 'Tüm modeller', 'Усі моделі', 'Все модели'],
++    ['Marke erkannt. Bitte wählen Sie noch Ihr Modell.', 'Make recognised. Please select your model.', 'Marka tanındı. Lütfen modelinizi seçin.', 'Марку розпізнано. Виберіть модель.', 'Марка распознана. Выберите модель.']
++  ];
++  ['en', 'tr', 'uk', 'ru'].forEach((l, i) => T.forEach((z) => { if (OZ.texte && OZ.texte[l]) OZ.texte[l][z[0]] = z[i + 1]; }));
++})();
