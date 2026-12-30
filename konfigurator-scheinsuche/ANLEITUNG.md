@@ -10,8 +10,13 @@ Grundlage: Live-Stand von konfigurator.ozperformance.de am 29.12.2026.
 
 Meldet der Test einen Fehler, ist der Stand auf dem PC neuer als die Live-Seite. Dann nichts überschreiben, sondern die Änderungen von Hand übernehmen.
 
-## TSN-Liste ergänzen
-In `js/schein.js` steht `OZ.tsnListe` (noch leer). Format, Schreibweise wie in `js/marken.js`:
+## HSN/TSN-Daten (getrennte Datei `tsn-daten.json`)
+Ohne diese Datei erkennt die HSN nur die Marke. Mit der Datei im Ordner `js/` kommen Modell, Kraftstoff und passender Motor dazu,
+ohne weitere Änderung am Code. Sie stammt aus der KBA-Liste SV 4.2 (Stand 15.08.2026). In der Liste steht:
+"Vervielfältigung und Verbreitung, auch auszugsweise, nur mit vorheriger Zustimmung gestattet."
+**Deshalb erst veröffentlichen, wenn das KBA zugestimmt hat.** Die Datei nicht in dieses öffentliche Repository legen.
+
+Einzelne eigene Einträge gehen über `OZ.tsnListe` in `js/schein.js` (Schreibweise wie in `js/marken.js`):
 
     OZ.tsnListe = { 'HSN/TSN': ['Marke', ['Modell']] };
 
